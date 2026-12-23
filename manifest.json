@@ -1,31 +1,25 @@
 {
   "manifest_version": 3,
-  "name": "TTD Auto Filler",
-  "description": "Automatically fills TTD booking forms.",
-  "version": "1.0",
-
-  "permissions": [
-    "storage",
-    "activeTab",
-    "scripting"
-  ],
-
-  "host_permissions": [
-    "https://ttdevasthanams.ap.gov.in/*"
-  ],
-
+  "name": "TTD Pilgrim Autofill (v6 Floating)",
+  "version": "6.0",
+  "description": "Reliably fills TTD Arjitha Seva Pilgrim Details form with a floating one-click button.",
+  "permissions": ["storage", "activeTab", "scripting"],
+  "host_permissions": ["https://ttdevasthanams.ap.gov.in/*"],
   "action": {
-    "default_popup": "popup.html"
+    "default_popup": "popup.html",
+    "default_title": "TTD Pilgrim Autofill"
   },
-
   "content_scripts": [
     {
-      "matches": [
-        "https://ttdevasthanams.ap.gov.in/*"
-      ],
-      "js": [
-        "content.js"
-      ]
+      "matches": ["https://ttdevasthanams.ap.gov.in/*"],
+      "js": ["page-bridge.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://ttdevasthanams.ap.gov.in/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
     }
   ]
 }

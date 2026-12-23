@@ -1,162 +1,403 @@
-chrome.runtime.onMessage.addListener(async (request) => {
-    if (request.action === "fill") {
-        await fillEverything();
-    }
-});
+// content.js (ISOLATED world)
+(() => {
+  if (window.__TTD_CONTENT_V6__) return;
+  window.__TTD_CONTENT_V6__ = true;
 
-async function fillEverything() {
+  let autoFillEnabled = false;
+  let lastUrl = location.href;
+  let lastFilledAt = 0;
+  let fillAttempts = 0;
+  let isFilling = false;
+
+  // ---------- Context Validity Check ----------
+  function isContextValid() {
     try {
-        // Fetch data from Chrome's local storage instead of data.js
-        const result = await chrome.storage.local.get(['ttdData']);
-        const formData = result.ttdData;
-        
-        if (!formData) {
-            alert("No data found! Please click the extension icon and save your details first.");
-            return;
-        }
-
-        fillGeneral(formData);
-        await fillPilgrims(formData);
-        console.log("TTD Auto Fill Completed");
-    } catch (err) {
-        console.error(err);
+      return !!(typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id);
+    } catch (e) {
+      return false;
     }
-}
+  }
 
-function sleep(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
-}
+  // ---------- Toast ----------
+  function showToast(msg) {
+    const existing = document.getElementById('ttd-autofill-toast');
+    if (existing) existing.remove();
 
-function triggerEvents(element) {
-    element.dispatchEvent(new Event("input", { bubbles: true }));
-    element.dispatchEvent(new Event("change", { bubbles: true }));
-}
+    const toast = document.createElement('div');
+    toast.id = 'ttd-autofill-toast';
+    toast.textContent = msg;
+    Object.assign(toast.style, {
+      position: 'fixed',
+      bottom: '20px',
+      left: '50%',
+      transform: 'translateX(-50%)',
+      background: '#1f2937',
+      color: '#fff',
+      padding: '10px 18px',
+      borderRadius: '8px',
+      fontSize: '13px',
+      fontFamily: 'sans-serif',
+      zIndex: '2147483647',
+      boxShadow: '0 4px 14px rgba(0,0,0,0.35)',
+      pointerEvents: 'none'
+    });
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 2800);
+  }
 
-function fill(selector, value) {
-    if (!value) return; // Skip if user left it blank
-    const element = document.querySelector(selector);
-    if (!element) return;
+  // ---------- Floating Icon (Shadow DOM) ----------
+  let fabButton = null;
+  let fabHost = null;
 
-    element.removeAttribute("readonly");
-    element.removeAttribute("disabled");
-    element.focus();
-    element.value = value;
-    triggerEvents(element);
-}
-
-function fillGeneral(formData) {
-    if (!formData.general) return;
-    fill('input[name="pilgrimEmail"]', formData.general.email);
-    fill('input[name="pilgrimCity"]', formData.general.city);
-    fill('input[name="pilgrimState"]', formData.general.state);
-    fill('input[name="pilgrimCountry"]', formData.general.country);
-    fill('input[name="pilgrimPincode"]', formData.general.pincode);
-}
-
-async function fillPilgrims(formData) {
-    if (!formData.pilgrims || formData.pilgrims.length === 0) return;
-
-    const sections = document.querySelectorAll(".pilDetails_mainContainer__HPFSL");
-
-    for (let index = 0; index < sections.length; index++) {
-        if (index >= formData.pilgrims.length) break;
-
-        const section = sections[index];
-        const person = formData.pilgrims[index];
-
-        set(section, 'input[name="name"]', person.name);
-        set(section, 'input[name="age"]', person.age);
-        
-        await selectDropdown(section, 'input[name="gender"]', person.gender);
-        await selectDropdown(section, 'input[name="idType"]', person.idType);
-        
-        set(section, 'input[name="idNumber"]', person.idNumber);
+  function setFabLoading(loading) {
+    if (!fabButton) return;
+    if (loading) {
+      fabButton.classList.add('filling');
+    } else {
+      fabButton.classList.remove('filling');
     }
-}
+  }
 
-function set(parent, selector, value) {
-    if (!value) return;
-    const input = parent.querySelector(selector);
-    if (!input) return;
+  function mountFloatingButton() {
+    if (!isContextValid()) return;
+    if (document.getElementById('ttd-autofill-fab-host')) return;
 
-    input.removeAttribute("readonly");
-    input.removeAttribute("disabled");
-    input.focus();
-    input.value = value;
-    triggerEvents(input);
-}
-
-async function selectDropdown(parent, selector, value) {
-    if (!value) return;
-    const input = parent.querySelector(selector);
-    if (!input) return;
-
-    input.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    input.click();
-
-    let options = [];
-    for (let i = 0; i < 20; i++) {
-        options = document.querySelectorAll("li.floatingDropdown_listItem__tU_5x");
-        if (options.length) break;
-        await sleep(10);
-    }
-
-    for (const option of options) {
-        if (option.textContent.trim().toLowerCase() === value.trim().toLowerCase()) {
-            option.click();
-            return;
-        }
-    }
-    console.log(value + " not found in dropdown");
-}
-
-createFloatingButton();
-
-function createFloatingButton() {
-    if (document.getElementById("ttd-auto-fill-btn")) return;
-
-    const button = document.createElement("button");
-    button.id = "ttd-auto-fill-btn";
-    button.innerHTML = "⚡"; // Modern lightning icon
-    button.title = "TTD Auto Fill";
-
-    button.style.position = "fixed";
-    button.style.top = "50%";
-    button.style.right = "20px";
-    button.style.transform = "translateY(-50%)";
-    button.style.width = "60px";
-    button.style.height = "60px";
-    button.style.border = "none";
-    button.style.borderRadius = "50%";
-    button.style.background = "#663399"; // Matches the new modern popup primary color
-    button.style.color = "#fff";
-    button.style.fontSize = "28px";
-    button.style.cursor = "pointer";
-    button.style.zIndex = "999999";
-    button.style.boxShadow = "0 4px 12px rgba(0,0,0,.35)";
-    button.style.transition = "all .2s ease";
-
-    button.addEventListener("mouseenter", () => {
-        button.style.transform = "translateY(-50%) scale(1.1)";
+    fabHost = document.createElement('div');
+    fabHost.id = 'ttd-autofill-fab-host';
+    Object.assign(fabHost.style, {
+      position: 'fixed',
+      right: '20px',
+      bottom: '90px',
+      zIndex: '2147483646',
+      width: '56px',
+      height: '56px'
     });
 
-    button.addEventListener("mouseleave", () => {
-        button.style.transform = "translateY(-50%) scale(1)";
+    const shadow = fabHost.attachShadow({ mode: 'open' });
+
+    const style = document.createElement('style');
+    style.textContent = `
+      :host { all: initial; }
+      .fab {
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        border: 2px solid #ffffff;
+        background: linear-gradient(135deg, #ff8a00, #e65c2e);
+        box-shadow: 0 6px 18px rgba(230, 92, 46, 0.45), 0 2px 6px rgba(0,0,0,0.25);
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        user-select: none;
+        touch-action: none;
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+        padding: 0;
+        outline: none;
+        font-family: system-ui, sans-serif;
+      }
+      .fab:hover {
+        transform: scale(1.07);
+        box-shadow: 0 8px 22px rgba(230, 92, 46, 0.6), 0 2px 8px rgba(0,0,0,0.3);
+      }
+      .fab:active {
+        transform: scale(0.95);
+      }
+      .fab svg {
+        width: 26px;
+        height: 26px;
+        pointer-events: none;
+      }
+      .fab.filling svg {
+        animation: spin 0.8s linear infinite;
+      }
+      .badge {
+        position: absolute;
+        top: -3px;
+        right: -3px;
+        background: #10b981;
+        border: 2px solid #fff;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        pointer-events: none;
+      }
+      .tooltip {
+        position: absolute;
+        right: 64px;
+        top: 50%;
+        transform: translateY(-50%);
+        background: #1f2937;
+        color: #fff;
+        padding: 5px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        white-space: nowrap;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.15s ease;
+      }
+      .fab-wrap:hover .tooltip {
+        opacity: 1;
+      }
+      .fab-wrap {
+        position: relative;
+        width: 56px;
+        height: 56px;
+      }
+      @keyframes spin {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+    `;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'fab-wrap';
+
+    const tooltip = document.createElement('div');
+    tooltip.className = 'tooltip';
+    tooltip.textContent = 'Fill TTD Form (Alt+A)';
+
+    fabButton = document.createElement('button');
+    fabButton.className = 'fab';
+    fabButton.type = 'button';
+    fabButton.title = 'Fill TTD Form';
+    fabButton.innerHTML = `
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/>
+      </svg>
+    `;
+
+    const badge = document.createElement('span');
+    badge.className = 'badge';
+
+    wrap.appendChild(tooltip);
+    wrap.appendChild(fabButton);
+    wrap.appendChild(badge);
+    shadow.appendChild(style);
+    shadow.appendChild(wrap);
+
+    // Dragging logic vs Click logic
+    let isDragging = false;
+    let moved = false;
+    let startX = 0;
+    let startY = 0;
+    let origRight = 20;
+    let origBottom = 90;
+
+    const onPointerDown = e => {
+      if (e.button !== 0) return;
+      isDragging = true;
+      moved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+
+      const rect = fabHost.getBoundingClientRect();
+      origRight = window.innerWidth - rect.right;
+      origBottom = window.innerHeight - rect.bottom;
+
+      fabButton.setPointerCapture(e.pointerId);
+    };
+
+    const onPointerMove = e => {
+      if (!isDragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+
+      if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+        moved = true;
+      }
+
+      if (moved) {
+        const newRight = Math.max(8, Math.min(window.innerWidth - 64, origRight - dx));
+        const newBottom = Math.max(8, Math.min(window.innerHeight - 64, origBottom - dy));
+        fabHost.style.right = `${newRight}px`;
+        fabHost.style.bottom = `${newBottom}px`;
+      }
+    };
+
+    const onPointerUp = e => {
+      if (!isDragging) return;
+      isDragging = false;
+      try {
+        fabButton.releasePointerCapture(e.pointerId);
+      } catch (err) {}
+
+      if (!moved) {
+        e.preventDefault();
+        e.stopPropagation();
+        triggerFill(false);
+      }
+    };
+
+    fabButton.addEventListener('pointerdown', onPointerDown);
+    fabButton.addEventListener('pointermove', onPointerMove);
+    fabButton.addEventListener('pointerup', onPointerUp);
+    fabButton.addEventListener('pointercancel', () => {
+      isDragging = false;
     });
 
-    button.addEventListener("click", async () => {
-        button.innerHTML = "⏳";
-        button.disabled = true;
-        document.body.style.cursor = "wait";
+    fabButton.addEventListener('click', e => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
 
-        try {
-            await fillEverything();
-        } finally {
-            button.innerHTML = "⚡";
-            button.disabled = false;
-            document.body.style.cursor = "default";
+    (document.body || document.documentElement).appendChild(fabHost);
+  }
+
+  // ---------- Fill Trigger ----------
+  async function triggerFill(silent = false) {
+    if (!isContextValid()) {
+      if (fabHost) fabHost.remove();
+      return;
+    }
+
+    if (isFilling) return;
+    isFilling = true;
+    setFabLoading(true);
+
+    try {
+      const { ttdProfile } = await chrome.storage.local.get(['ttdProfile']);
+      if (!ttdProfile) {
+        if (!silent) {
+          showToast('No saved profile found. Open extension popup and Save Details first.');
         }
-    });
+        isFilling = false;
+        setFabLoading(false);
+        return;
+      }
 
-    document.body.appendChild(button);
-}
+      window.postMessage(
+        {
+          __TTD_AUTOFILL__: true,
+          action: 'FILL',
+          profile: ttdProfile
+        },
+        '*'
+      );
+    } catch (e) {
+      if (isContextValid()) {
+        console.error('TTD Autofill error:', e);
+      } else if (fabHost) {
+        fabHost.remove();
+      }
+      isFilling = false;
+      setFabLoading(false);
+    }
+  }
+
+  // ---------- Message from page-bridge ----------
+  window.addEventListener('message', function (event) {
+    if (event.source !== window) return;
+    const data = event.data;
+    if (!data || data.__TTD_AUTOFILL_RESULT__ !== true) return;
+
+    setTimeout(() => {
+      isFilling = false;
+      setFabLoading(false);
+    }, 150);
+
+    if (data.filledCount > 0) {
+      lastFilledAt = Date.now();
+      fillAttempts++;
+      showToast(`Filled ${data.filledCount} field(s): ${data.filledFields.join(', ')}`);
+    } else if (data.totalInputs > 0) {
+      showToast('No matching empty fields found to fill.');
+    }
+  });
+
+  // ---------- Messages from Popup ----------
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (!isContextValid()) return;
+
+    if (msg.action === 'FILL_NOW') {
+      triggerFill(false);
+      sendResponse({ message: 'Fill command sent.' });
+      return true;
+    }
+    if (msg.action === 'TOGGLE_AUTOFILL') {
+      autoFillEnabled = !!msg.enabled;
+      try {
+        chrome.storage.local.set({ ttdAutoFill: autoFillEnabled });
+      } catch (e) {}
+      if (autoFillEnabled) triggerFill(true);
+      sendResponse({ status: 'ok' });
+      return true;
+    }
+  });
+
+  // ---------- Keyboard shortcut Alt + A ----------
+  window.addEventListener('keydown', e => {
+    if (e.altKey && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      triggerFill(false);
+    }
+  });
+
+  // ---------- Auto-fill & SPA handling ----------
+  async function init() {
+    if (!isContextValid()) return;
+    try {
+      const res = await chrome.storage.local.get(['ttdAutoFill']);
+      autoFillEnabled = !!res.ttdAutoFill;
+      if (autoFillEnabled) {
+        setTimeout(() => triggerFill(true), 800);
+      }
+    } catch (e) {
+      // Extension context invalidated before init finished; ignore
+    }
+  }
+
+  const observer = new MutationObserver(() => {
+    if (!isContextValid()) {
+      observer.disconnect();
+      if (fabHost) fabHost.remove();
+      return;
+    }
+
+    if (!document.getElementById('ttd-autofill-fab-host')) {
+      mountFloatingButton();
+    }
+    if (!autoFillEnabled) return;
+    if (Date.now() - lastFilledAt > 2500 && fillAttempts < 5) {
+      triggerFill(true);
+    }
+  });
+
+  observer.observe(document.documentElement, {
+    childList: true,
+    subtree: true
+  });
+
+  const heartbeat = setInterval(() => {
+    if (!isContextValid()) {
+      clearInterval(heartbeat);
+      observer.disconnect();
+      if (fabHost) fabHost.remove();
+      return;
+    }
+
+    if (!document.getElementById('ttd-autofill-fab-host')) {
+      mountFloatingButton();
+    }
+    if (location.href !== lastUrl) {
+      lastUrl = location.href;
+      fillAttempts = 0;
+      lastFilledAt = 0;
+      if (autoFillEnabled) {
+        setTimeout(() => triggerFill(true), 1000);
+      }
+    }
+  }, 1000);
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      mountFloatingButton();
+      init();
+    });
+  } else {
+    mountFloatingButton();
+    init();
+  }
+})();
