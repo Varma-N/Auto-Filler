@@ -16,9 +16,9 @@ By saving your details locally in your browser, this extension allows you to byp
 
 * `manifest.json` - The configuration file detailing permissions and extension metadata (Manifest V3).
 * `popup.html` - The HTML structure for the extension's configuration menu.
-* `popup.css` - The styling for the modern UI interface.
+* `page-bridge.js` - Runs in the page's main world to interact directly with React state, auto-fill text inputs, handle custom dropdowns and unlock dependent fields.
 * `popup.js` - Handles saving, clearing, and loading user data to and from local storage.
-* `content.js` - The script injected into the TTD website that executes the DOM manipulation and form filling.
+* `content.js` - The script injected into the TTD website that manages the floating button UI, reads saved storage data, and triggers form filling.
 
 ## 🚀 Installation (Developer Mode)
 
@@ -43,8 +43,8 @@ Since this extension is not currently published on the Chrome Web Store, you can
 
 ## ⚠️ Disclaimer & Maintenance
 
-* **Dynamic Selectors:** This extension relies on specific HTML classes (e.g., `.pilDetails_mainContainer__HPFSL`) used by the TTD website. If TTD updates their website architecture, the extension may require an update to the CSS selectors in `content.js`.
-* **Fair Use:** This tool is intended strictly for personal use to assist with typing speed. It does not bypass captchas, waiting rooms, or payment gateways. 
+* **Attribute-Based Mapping:** This extension maps form fields using stable HTML `name` and `label` attributes and React event handlers in `page-bridge.js` rather than brittle CSS classes. If TTD alters its form attributes or custom dropdown behavior, the field mappings in `page-bridge.js` may need minor updates (and open tabs should be refreshed after reloading the extension). 
+* **Fair Use:** This tool is intended strictly for personal use to assist with repetitive data entry. It does not bypass captchas, waiting rooms, or payment gateways.
 
 ---
 *Created for personal utility and faster form submissions.*
