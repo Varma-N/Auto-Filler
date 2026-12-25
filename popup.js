@@ -16,7 +16,19 @@ const fields = [
   'p2_age',
   'p2_gender',
   'p2_idType',
-  'p2_idNumber'
+  'p2_idNumber',
+  // Pilgrim 3 (Optional)
+  'p2_fullName',
+  'p3_age',
+  'p3_gender',
+  'p3_idType',
+  'p3_idNumber',
+  // Pilgrim 4 (Optional)
+  'p4_fullName',
+  'p4_age',
+  'p4_gender',
+  'p4_idType',
+  'p4_idNumber'
 ];
 
 const statusEl = document.getElementById('status');

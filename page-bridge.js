@@ -534,7 +534,7 @@
 
       const count = occurrence[key] || 0;
       occurrence[key] = count + 1;
-      const lookupKey = count === 0 ? key : `p2_${key}`;
+      const lookupKey = count === 0 ? key : `p${count + 1}_${key}`;
       const value = profile[lookupKey];
       if (!value) continue;
 
@@ -606,7 +606,8 @@
           if (rec.key.includes('idNumber')) {
             const freshIdNums = Array.from(document.querySelectorAll('input[name="idNumber"]'))
               .filter(isVisible);
-            const idx = rec.key.startsWith('p2_') ? 1 : 0;
+            const match = rec.key.match(/^p(\d+)_/);
+            const idx = match ? Number(match[1]) - 1 : 0;
             const freshEl = freshIdNums[idx] || freshIdNums[0];
             if (freshEl && !freshEl.disabled) {
               if (freshEl.value !== rec.value) {
