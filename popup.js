@@ -18,7 +18,7 @@ const fields = [
   'p2_idType',
   'p2_idNumber',
   // Pilgrim 3 (Optional)
-  'p2_fullName',
+  'p3_fullName',
   'p3_age',
   'p3_gender',
   'p3_idType',

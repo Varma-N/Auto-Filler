@@ -62,9 +62,9 @@
 
   function matchFieldKey(descriptor, el) {
     const name = normalize(el.getAttribute('name') || '');
-    if (name === 'idtype') return 'idType';
-    if (name === 'idnumber') return 'idNumber';
-    if (name === 'gender' || name === 'sex') return 'gender';
+    if (name === 'idtype' || name === 'photoidtype') return 'idType';
+    if (name === 'idnumber' || name === 'idproofnumber') return 'idNumber';
+    if (name === 'gender') return 'gender';
     if (name === 'pilgrimemail' || name === 'email') return 'email';
     if (name === 'city') return 'city';
     if (name === 'state') return 'state';
@@ -78,6 +78,27 @@
       if (rule.regex.test(descriptor)) return rule.key;
     }
     return null;
+  }
+
+  function getLiveElementsByKey(key) {
+    const nameMap = {
+      gender: ["gender"],
+      idType: ["idType", "photoIdType"],
+      idNumber: ["idNumber", "idProofNumber"],
+      email: ["pilgrimEmail", "email"],
+      city: ["city"],
+      state: ["state"],
+      country: ["country"],
+      pincode: ["pincode", "zipcode"],
+      age: ["age"],
+      fullName: ["name", "fullName", "pilgrimName"],
+    };
+    const names = nameMap[key] || [];
+    if (!names.length) return [];
+    const selector = names
+      .map(n => `input[name="${n}"], select[name="${n}"]`)
+      .join(", ");
+    return Array.from(document.querySelectorAll(selector)).filter(isVisible);
   }
 
   function getReactProps(node) {
@@ -200,12 +221,18 @@
     if (!opt || !tgt || opt.length > 55) return false;
 
     if (key === 'gender') {
-      if (opt.includes('male') && opt.includes('female')) return false;
-      if (opt.includes('male') && opt.includes('other')) return false;
-      if (opt.includes('female') && opt.includes('other')) return false;
+      const hasMale = /\bmale\b/i.test(opt);
+      const hasFemale = /\bfemale\b/i.test(opt);
+      const hasOther = /\bother\b|\btransgender\b/i.test(opt);
+      
+      // Reject containers that hold multiple options
+      if ((hasMale && hasFemale) || (hasMale && hasOther) || (hasFemale && hasOther)) {
+        return false;
+      }  
+
       if (tgt === 'male') return opt === 'male';
       if (tgt === 'female') return opt === 'female';
-      if (tgt === 'other') return opt === 'other' || opt.includes('transgender');
+      if (tgt === 'other') return hasOther;
       return opt === tgt;
     }
 
@@ -562,8 +589,13 @@
 
     // Step 2: Custom dropdowns (fast polling, no fixed 300ms waits)
     for (const task of dropdownTasks) {
-      const ok = await selectCustomDropdown(task.el, task.value, task.key);
-      if (ok) filledRecords.push({ el: task.el, key: task.lookupKey, value: task.value });
+      const liveEls = getLiveElementsByKey(task.key);
+      const liveEl = liveEls[task.index];
+      if (!liveEl) continue;
+
+      const ok = await selectCustomDropdown(liveEl, task.value, task.key);
+
+      if (ok) filledRecords.push({ el: liveEl, key: task.lookupKey, value: task.value });
     }
 
     // Step 3: Photo ID Number — poll immediately every 25ms until unlocked, then fill
@@ -572,11 +604,8 @@
         let targetEl = task.el;
 
         for (let attempt = 0; attempt < 40; attempt++) {
-          const allIdNumbers = Array.from(document.querySelectorAll('input[name="idNumber"]'))
-            .filter(isVisible);
-
-          if (allIdNumbers[task.index]) targetEl = allIdNumbers[task.index];
-          else if (allIdNumbers[0]) targetEl = allIdNumbers[0];
+          const allIdNumbers = getLiveElementsByKey('idNumber');
+          targetEl = allIdNumbers[task.index] || null; // no fallback to [0]
 
           if (targetEl && !targetEl.disabled && !targetEl.readOnly) break;
           await sleep(25);
@@ -604,11 +633,10 @@
           if (isDropdown) continue;
 
           if (rec.key.includes('idNumber')) {
-            const freshIdNums = Array.from(document.querySelectorAll('input[name="idNumber"]'))
-              .filter(isVisible);
+            const freshIdNums = getLiveElementsByKey('idNumber');
             const match = rec.key.match(/^p(\d+)_/);
             const idx = match ? Number(match[1]) - 1 : 0;
-            const freshEl = freshIdNums[idx] || freshIdNums[0];
+            const freshEl = freshIdNums[idx]; // no fallback to [0]
             if (freshEl && !freshEl.disabled) {
               if (freshEl.value !== rec.value) {
                 const wasRO = freshEl.readOnly;
